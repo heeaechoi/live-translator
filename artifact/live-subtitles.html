@@ -36,7 +36,8 @@ footer{background:var(--panel);border-top:1px solid var(--line);padding-block:10
 #now{color:var(--mute);min-height:1.5em;max-height:3em;overflow:hidden;font-size:17px}
 #now:empty::before{content:"듣고 있는 영어가 여기에 실시간으로 보여요";opacity:.6}
 form{display:flex;gap:8px;margin-top:8px}
-form input{flex:1;font:inherit;font-size:16px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px}
+form{align-items:flex-end}
+form textarea{flex:1;font:inherit;font-size:16px;min-height:44px;max-height:30vh;resize:vertical;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:10px 12px}
 #opts{background:var(--panel);border-bottom:1px solid var(--line);padding-block:14px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
 #opts label{display:grid;gap:6px;color:var(--mute);font-size:14px}
 #opts textarea{font:inherit;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:10px;min-height:72px}
@@ -45,7 +46,7 @@ form input{flex:1;font:inherit;font-size:16px;min-height:44px;border-radius:12px
 /* compact caption mode for a small floating window */
 body.cap{background:#0b1220;color:#fff}
 body.cap header{padding-block:calc(4px + env(safe-area-inset-top,0px)) 4px;background:#0b1220;border:0;position:relative;z-index:1}
-body.cap #clr,body.cap #set,body.cap #opts,body.cap footer,body.cap .empty{display:none!important}
+body.cap #clr,body.cap #copy,body.cap #set,body.cap #opts,body.cap footer,body.cap .empty{display:none!important}
 body.cap .st{font-size:13px;color:#93a1b8;font-weight:400}
 body.cap button{min-height:36px;padding:0 12px;font-size:14px}
 body.cap #cap{border-color:#22304a;color:#fff}
@@ -62,6 +63,7 @@ body.cap.noen .en{display:none}
 <header class="pad">
   <div class="st"><span class="dot" id="dot"></span><span id="st">준비됨</span></div>
   <button id="cap" type="button" aria-pressed="false">자막 모드</button>
+  <button id="copy" type="button">복사</button>
   <button id="clr" type="button">지우기</button>
   <button id="set" type="button" aria-expanded="false">설정</button>
   <button id="go" type="button">▶ 시작</button>
@@ -86,14 +88,14 @@ body.cap.noen .en{display:none}
       <li><b>▶ 시작</b>을 누르고 마이크를 허용하세요.</li>
       <li>영상이나 강의를 소리 내어 재생하세요. 문장이 끝날 때마다 한국어 자막이 나타나요.</li>
       <li>아이패드라면 영상을 <b>PIP(작은 창)</b>로 띄우고 이 페이지를 크게 보세요.</li>
-      <li>마이크를 쓸 수 없는 기기에서는 아래 칸에 영어를 붙여넣어 번역할 수 있어요.</li>
+      <li>아이패드처럼 마이크를 쓸 수 없는 기기에서는 아래 칸에 영어 문장이나 긴 대본을 붙여넣고 <b>번역</b>을 누르세요. 결과는 <b>복사</b> 버튼으로 한 번에 가져갈 수 있어요.</li>
     </ol>
   </div>
 </main>
 
 <footer class="pad">
   <div id="now"></div>
-  <form id="typed"><input id="txt" placeholder="영어 문장을 입력하거나 붙여넣기" autocomplete="off"><button type="submit">번역</button></form>
+  <form id="typed"><textarea id="txt" rows="2" placeholder="영어 문장이나 긴 글(대본, 자막)을 붙여넣으세요"></textarea><button type="submit">번역</button></form>
 </footer>
 <div id="toast" hidden></div>
 
@@ -286,12 +288,26 @@ function stop() {
 }
 go.onclick = () => (running ? stop() : start());
 
-$("typed").addEventListener("submit", (ev) => {
-  ev.preventDefault();
+// pasted text: split into sentences, then group a few per request to keep context and limit calls
+function pasteTranslate() {
   const t = $("txt").value.trim(); if (!t) return;
   $("txt").value = "";
-  for (const part of t.match(/[^.?!]+[.?!]*/g) || [t]) if (part.trim()) addSeg(part.trim());
-});
+  const sentences = (t.replace(/\s+/g, " ").match(/[^.?!…]+[.?!…]*["')\]]*\s*/g) || [t]).map((s) => s.trim()).filter(Boolean);
+  let chunk = "";
+  for (const s of sentences) {
+    if (chunk && (chunk + " " + s).length > 280) { addSeg(chunk); chunk = s; }
+    else chunk = chunk ? chunk + " " + s : s;
+  }
+  if (chunk) addSeg(chunk);
+}
+$("typed").addEventListener("submit", (ev) => { ev.preventDefault(); pasteTranslate(); });
+$("txt").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); pasteTranslate(); } });
+$("copy").onclick = async () => {
+  const text = segs.filter((s) => s.ok && s.ko && s.ko !== "-").map((s) => S.showEn ? s.ko + "\n" + s.en : s.ko).join(S.showEn ? "\n\n" : "\n");
+  if (!text) { toast("아직 복사할 번역이 없어요."); return; }
+  try { await navigator.clipboard.writeText(text); toast("번역을 복사했어요.", 2500); }
+  catch { toast("복사할 수 없어요. 번역을 길게 눌러 직접 복사해 주세요."); }
+};
 $("clr").onclick = () => { segs.length = 0; queue.length = 0; list.replaceChildren(); };
 
 // ---------- connect to the Claude viewer ----------
