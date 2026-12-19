@@ -1,5 +1,5 @@
 <title>실시간 영한 번역</title>
-<meta name="claude:search" content="A live subtitle page that listens to English speech through the microphone and shows Korean translations line by line as people talk. Press start, play a lecture or video nearby, and large Korean captions appear with the English underneath. Works like a live interpreter or real-time caption translator.">
+<meta name="claude:search" content="A live subtitle page that listens to English speech through the microphone and shows Korean translations line by line as people talk. Press start, play a lecture or video nearby, and large Korean captions appear with the English underneath. A compact caption mode shows only the latest lines on a dark strip, for a small floating window over a video. Works like a live interpreter or real-time caption translator.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
@@ -42,11 +42,26 @@ form input{flex:1;font:inherit;font-size:16px;min-height:44px;border-radius:12px
 #opts textarea{font:inherit;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:10px;min-height:72px}
 .row{display:flex!important;align-items:center;gap:8px;color:var(--ink)!important;font-size:16px!important}
 .row input{width:22px;height:22px}
+/* compact caption mode for a small floating window */
+body.cap{background:#0b1220;color:#fff}
+body.cap header{padding-block:calc(4px + env(safe-area-inset-top,0px)) 4px;background:#0b1220;border:0;position:relative;z-index:1}
+body.cap #clr,body.cap #set,body.cap #opts,body.cap footer,body.cap .empty{display:none!important}
+body.cap .st{font-size:13px;color:#93a1b8;font-weight:400}
+body.cap button{min-height:36px;padding:0 12px;font-size:14px}
+body.cap #cap{border-color:#22304a;color:#fff}
+body.cap main{display:flex;flex-direction:column;justify-content:flex-end;padding-block:4px 10px}
+body.cap .seg{border:0;padding-block:4px}
+body.cap .seg:not(:nth-last-child(-n+2)){display:none}
+body.cap .seg:nth-last-child(2){opacity:.55}
+body.cap .ko{color:#fff;font-size:clamp(20px,6.5vw,var(--ko))}
+body.cap .en{color:#93a1b8;font-size:clamp(13px,3.2vw,18px)}
+body.cap.noen .en{display:none}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(120px + env(safe-area-inset-bottom,0px));background:#000d;color:#fff;padding:10px 16px;border-radius:12px;max-width:calc(100vw - 32px);z-index:9}
 </style>
 
 <header class="pad">
   <div class="st"><span class="dot" id="dot"></span><span id="st">준비됨</span></div>
+  <button id="cap" type="button" aria-pressed="false">자막 모드</button>
   <button id="clr" type="button">지우기</button>
   <button id="set" type="button" aria-expanded="false">설정</button>
   <button id="go" type="button">▶ 시작</button>
@@ -100,6 +115,19 @@ for (const [id, key, prop, cast] of [["fs","fs","value",Number],["showEn","showE
   $(id).addEventListener("input", () => { S[key] = cast($(id)[prop]); save(); apply(); });
 }
 apply();
+// caption mode: on by itself in a small window, or by the button
+const small = matchMedia("(max-width: 560px), (max-height: 460px)");
+let capManual = null;
+const setCap = () => {
+  const on = capManual ?? small.matches;
+  document.body.classList.toggle("cap", on);
+  $("cap").textContent = on ? "전체 보기" : "자막 모드";
+  $("cap").setAttribute("aria-pressed", String(on));
+  if (on) list.scrollTop = list.scrollHeight;
+};
+small.addEventListener("change", () => { capManual = null; setCap(); });
+$("cap").onclick = () => { capManual = !document.body.classList.contains("cap"); setCap(); };
+setCap();
 $("set").onclick = () => { const o = $("opts"); o.hidden = !o.hidden; $("set").setAttribute("aria-expanded", String(!o.hidden)); };
 
 function status(t, k = "") { $("st").textContent = t; $("dot").className = "dot " + k; }
