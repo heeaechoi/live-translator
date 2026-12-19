@@ -1,0 +1,289 @@
+<title>실시간 영한 번역</title>
+<meta name="claude:search" content="A live subtitle page that listens to English speech through the microphone and shows Korean translations line by line as people talk. Press start, play a lecture or video nearby, and large Korean captions appear with the English underneath. Works like a live interpreter or real-time caption translator.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f7fb,#0b1220);--panel:light-dark(#ffffff,#121b2e);--ink:light-dark(#0b1220,#eef3fb);--mute:light-dark(#5a6678,#93a1b8);--line:light-dark(#dfe6ef,#22304a);--acc:#2f6bff;--live:#16a34a;--err:#e5484d;--ko:34px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans KR",-apple-system,"Apple SD Gothic Neo",sans-serif;display:flex;flex-direction:column;overflow-x:clip}
+.pad{padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-block:calc(10px + env(safe-area-inset-top,0px)) 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+.st{display:flex;align-items:center;gap:8px;font-weight:600;flex:1 1 180px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mute);flex:none}
+.dot.on{background:var(--live);animation:p 1.6s infinite}.dot.err{background:var(--err)}.dot.wait{background:#f59e0b}
+@keyframes p{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.dot.on{animation:none}}
+button,select{font:inherit;font-size:16px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink);padding:0 16px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#go{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700;min-width:110px}
+#go.stop{background:var(--err);border-color:var(--err)}
+main{flex:1;overflow-y:auto;padding-block:12px}
+.seg{padding-block:10px 14px;border-bottom:1px solid var(--line)}
+.ko{font-family:"Noto Sans KR","Apple SD Gothic Neo",sans-serif;font-size:var(--ko);line-height:1.4;font-weight:700;word-break:keep-all;overflow-wrap:anywhere}
+.ko.wait{color:var(--mute);font-weight:400;font-size:calc(var(--ko)*.55)}
+.ko.bad{color:var(--err);font-weight:400;font-size:16px}
+.en{color:var(--mute);font-size:calc(var(--ko)*.5);margin-top:2px}
+body.noen .en{display:none}
+.empty{max-width:640px;margin:6vh auto;color:var(--mute)}
+.empty h1{color:var(--ink);font-size:clamp(26px,4vw,40px);line-height:1.1;margin:0 0 12px}
+.empty ol{padding-left:1.2em}.empty li{margin:6px 0}
+.empty b{color:var(--ink)}
+footer{background:var(--panel);border-top:1px solid var(--line);padding-block:10px calc(10px + env(safe-area-inset-bottom,0px))}
+#now{color:var(--mute);min-height:1.5em;max-height:3em;overflow:hidden;font-size:17px}
+#now:empty::before{content:"듣고 있는 영어가 여기에 실시간으로 보여요";opacity:.6}
+form{display:flex;gap:8px;margin-top:8px}
+form input{flex:1;font:inherit;font-size:16px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px}
+#opts{background:var(--panel);border-bottom:1px solid var(--line);padding-block:14px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+#opts label{display:grid;gap:6px;color:var(--mute);font-size:14px}
+#opts textarea{font:inherit;font-size:16px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:10px;min-height:72px}
+.row{display:flex!important;align-items:center;gap:8px;color:var(--ink)!important;font-size:16px!important}
+.row input{width:22px;height:22px}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(120px + env(safe-area-inset-bottom,0px));background:#000d;color:#fff;padding:10px 16px;border-radius:12px;max-width:calc(100vw - 32px);z-index:9}
+</style>
+
+<header class="pad">
+  <div class="st"><span class="dot" id="dot"></span><span id="st">준비됨</span></div>
+  <button id="clr" type="button">지우기</button>
+  <button id="set" type="button" aria-expanded="false">설정</button>
+  <button id="go" type="button">▶ 시작</button>
+</header>
+
+<section id="opts" class="pad" hidden>
+  <label>글자 크기<input id="fs" type="range" min="20" max="60" step="2"></label>
+  <label>번역 방식
+    <select id="mode">
+      <option value="balanced">정확하게 (조금 느림)</option>
+      <option value="quick">빠르게 (가볍게 번역)</option>
+    </select>
+  </label>
+  <label class="row"><input id="showEn" type="checkbox"> 영어 원문 함께 보기</label>
+  <label>주제 / 용어집 (선택)<textarea id="notes" placeholder="예) 머신러닝 강의. transformer=트랜스포머, loss=손실"></textarea></label>
+</section>
+
+<main id="list" class="pad" aria-live="polite">
+  <div class="empty" id="empty">
+    <h1>영어로 말하는 소리를 한국어 자막으로</h1>
+    <ol>
+      <li><b>▶ 시작</b>을 누르고 마이크를 허용하세요.</li>
+      <li>영상이나 강의를 소리 내어 재생하세요. 문장이 끝날 때마다 한국어 자막이 나타나요.</li>
+      <li>아이패드라면 영상을 <b>PIP(작은 창)</b>로 띄우고 이 페이지를 크게 보세요.</li>
+      <li>마이크를 쓸 수 없는 기기에서는 아래 칸에 영어를 붙여넣어 번역할 수 있어요.</li>
+    </ol>
+  </div>
+</main>
+
+<footer class="pad">
+  <div id="now"></div>
+  <form id="typed"><input id="txt" placeholder="영어 문장을 입력하거나 붙여넣기" autocomplete="off"><button type="submit">번역</button></form>
+</footer>
+<div id="toast" hidden></div>
+
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const list = $("list"), now = $("now"), go = $("go");
+
+// ---------- settings (this browser only) ----------
+const S = { fs: 34, showEn: true, mode: "balanced", notes: "" };
+try { Object.assign(S, JSON.parse(localStorage.getItem("lt") || "{}")); } catch {}
+const save = () => { try { localStorage.setItem("lt", JSON.stringify(S)); } catch {} };
+const apply = () => {
+  document.documentElement.style.setProperty("--ko", S.fs + "px");
+  document.body.classList.toggle("noen", !S.showEn);
+};
+for (const [id, key, prop, cast] of [["fs","fs","value",Number],["showEn","showEn","checked",Boolean],["mode","mode","value",String],["notes","notes","value",String]]) {
+  $(id)[prop] = S[key];
+  $(id).addEventListener("input", () => { S[key] = cast($(id)[prop]); save(); apply(); });
+}
+apply();
+$("set").onclick = () => { const o = $("opts"); o.hidden = !o.hidden; $("set").setAttribute("aria-expanded", String(!o.hidden)); };
+
+function status(t, k = "") { $("st").textContent = t; $("dot").className = "dot " + k; }
+let tt;
+function toast(m, ms = 5000) { const e = $("toast"); e.textContent = m; e.hidden = false; clearTimeout(tt); tt = setTimeout(() => (e.hidden = true), ms); }
+const nearEnd = () => list.scrollHeight - list.scrollTop - list.clientHeight < 140;
+const toEnd = (stick) => { if (stick) list.scrollTop = list.scrollHeight; };
+
+// ---------- segmenter: decides when a chunk of speech is ready to translate ----------
+const SENT = /[.?!…]["')\]]*$/, CLAUSE = /[,;:]["')\]]*$/;
+const BREAK = new Set("and but so because which who when while if then although though since or until unless where after before".split(" "));
+const words = (s) => s.trim().split(/\s+/).filter(Boolean);
+let done = 0, finals = "", partial = "", timer = null;
+function cut(w) {
+  const stable = w.length - 2; let s = -1, c = -1, b = -1;
+  for (let k = done; k < stable; k++) {
+    if (SENT.test(w[k])) s = k + 1;
+    else if (CLAUSE.test(w[k])) c = k + 1;
+    else if (k - done >= 5 && BREAK.has(w[k].toLowerCase())) b = k;
+  }
+  if (s > done) return s;
+  const pend = w.length - done;
+  if (pend >= 12) { if (c - done >= 4) return c; if (b > done) return b; }
+  if (pend >= 20) return Math.max(done, stable);
+  return done;
+}
+function feed() {
+  const w = words(finals + " " + partial);
+  const k = cut(w);
+  if (k > done) { const t = w.slice(done, k).join(" "); done = k; addSeg(t); }
+  now.textContent = w.slice(done).join(" ");
+  clearTimeout(timer);
+  if (now.textContent) timer = setTimeout(flush, 900);
+}
+function flush() {
+  clearTimeout(timer);
+  const w = words(finals + " " + partial);
+  if (w.length > done) { const t = w.slice(done).join(" "); done = w.length; addSeg(t); }
+  now.textContent = "";
+}
+function resetSpeech() { flush(); finals = ""; partial = ""; done = 0; }
+
+// ---------- translation with Claude (viewer's own account) ----------
+const segs = []; const queue = []; let busy = 0, sample = null, blocked = false;
+const MAX = 2;
+function addSeg(en) {
+  $("empty")?.remove();
+  const stick = nearEnd();
+  const el = document.createElement("div"); el.className = "seg";
+  const ko = document.createElement("div"); ko.className = "ko wait"; ko.textContent = "번역 중…";
+  const e = document.createElement("div"); e.className = "en"; e.textContent = en;
+  el.append(ko, e); list.append(el);
+  const seg = { en, ko: "", ok: false, el, koEl: ko };
+  segs.push(seg); queue.push(seg); toEnd(stick); pump();
+}
+function pump() {
+  while (busy < MAX && queue.length && !blocked) {
+    const s = queue.shift(); busy++;
+    translate(s).finally(() => { busy--; pump(); });
+  }
+}
+function prompt(seg) {
+  const i = segs.indexOf(seg);
+  const ctx = segs.slice(Math.max(0, i - 6), i).map((s) => "EN: " + s.en + "\nKO: " + (s.ok ? s.ko : "(번역 중)")).join("\n");
+  return [
+    "You are a professional English-to-Korean simultaneous interpreter writing live subtitles.",
+    "The English comes from real-time speech recognition, so it may lack punctuation, contain misheard words, fillers (um, uh, you know) and fragments of a longer sentence.",
+    "Translate ONLY the text in <translate> into natural, fluent subtitle Korean that a native speaker would say: meaning over word-for-word. Use <context> (earlier lines) to keep names, terms, tone and politeness consistent and to fix obviously misheard words; do not translate the context again.",
+    "Default to a polite spoken register (~요/~습니다) unless the context is clearly casual. Drop fillers and false starts; if the chunk is only fillers or noise, reply with a single hyphen -. Keep numbers and units exact. Use established Korean names for well-known people and places.",
+    S.notes.trim() ? "Glossary / topic from the user (follow exactly):\n" + S.notes.trim() : "",
+    ctx ? "<context>\n" + ctx + "\n</context>" : "",
+    "<translate>\n" + seg.en + "\n</translate>",
+    "Reply with only the Korean translation: no quotes, notes or romanization.",
+  ].filter(Boolean).join("\n\n");
+}
+async function translate(seg) {
+  if (!sample) { seg.koEl.className = "ko bad"; seg.koEl.textContent = "이 화면에서는 Claude 번역을 쓸 수 없어요."; return; }
+  const opts = S.mode === "quick" ? { modelTier: "quick" } : { modelTier: "default", effort: "low" };
+  try {
+    const { text } = await sample(prompt(seg), {
+      ...opts,
+      onText: ({ text }) => { const st = nearEnd(); seg.koEl.className = "ko"; seg.koEl.textContent = text; toEnd(st); },
+    });
+    seg.ko = text.trim(); seg.ok = true;
+    if (seg.ko === "-" || !seg.ko) { seg.el.remove(); return; }
+    seg.koEl.className = "ko"; seg.koEl.textContent = seg.ko;
+  } catch (e) {
+    seg.koEl.className = "ko bad";
+    const msg = {
+      not_granted: "Claude 사용을 허용해야 번역돼요. 페이지 메뉴의 권한에서 허용해 주세요.",
+      sampling_disabled: "이 계정에서는 Claude 번역을 쓸 수 없어요.",
+      rate_limited: e.reason === "usage_limit" ? "Claude 사용 한도에 도달했어요. 잠시 후 다시 시도하세요." : "요청이 많아요. 잠깐 기다렸다가 탭하면 다시 번역해요.",
+      session_expired: "다시 로그인해 주세요.",
+      refused: "이 문장은 번역되지 않았어요.",
+    }[e.code] || "번역이 끊겼어요. 탭하면 다시 시도해요.";
+    if (e.code === "cancelled") return;
+    if (["not_granted", "sampling_disabled", "session_expired"].includes(e.code)) { blocked = true; stop(); status(msg, "err"); }
+    seg.koEl.textContent = "⚠ " + msg;
+    if (!blocked && e.code !== "refused") seg.koEl.onclick = () => { seg.koEl.onclick = null; seg.koEl.className = "ko wait"; seg.koEl.textContent = "번역 중…"; queue.push(seg); pump(); };
+  }
+}
+
+// ---------- listening ----------
+let dict = null, rec = null, running = false, using = "";
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+function startWebSpeech() {
+  if (!SR) return false;
+  try {
+    rec = new SR(); rec.lang = "en-US"; rec.continuous = true; rec.interimResults = true;
+    rec.onstart = () => status("듣는 중…", "on");
+    rec.onresult = (ev) => {
+      let f = "", p = "";
+      for (let i = 0; i < ev.results.length; i++) (ev.results[i].isFinal ? (f += " " + ev.results[i][0].transcript) : (p += " " + ev.results[i][0].transcript));
+      finals = f; partial = p; feed();
+    };
+    rec.onerror = (ev) => {
+      if (ev.error === "no-speech" || ev.error === "aborted") return;
+      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+        stop(); status("이 화면에서는 마이크를 쓸 수 없어요", "err");
+        toast("마이크가 막혀 있어요. 컴퓨터의 Chrome에서 이 페이지를 열거나, 아래 칸에 영어를 붙여넣어 주세요.", 9000);
+      }
+    };
+    rec.onend = () => { resetSpeech(); if (running && using === "web") setTimeout(() => { try { running && rec.start(); } catch {} }, 150); };
+    rec.start();
+    using = "web";
+    return true;
+  } catch { return false; }
+}
+
+function start() {
+  running = true;
+  go.textContent = "■ 정지"; go.classList.add("stop");
+  status("마이크 준비 중…", "wait");
+  if (dict) {
+    using = "dict";
+    dict.start({ language: "en" }).catch((e) => {
+      if (e.code === "unavailable" || e.code === "not_granted") {
+        if (!startWebSpeech()) { stop(); status("마이크를 쓸 수 없어요", "err"); toast("아래 칸에 영어를 붙여넣어 번역할 수 있어요.", 7000); }
+      } else if (e.code !== "stopped") { stop(); status("마이크를 시작하지 못했어요. 다시 눌러 주세요.", "err"); }
+    });
+    return;
+  }
+  if (!startWebSpeech()) {
+    stop(); status("이 브라우저는 음성 인식을 지원하지 않아요", "err");
+    toast("컴퓨터의 Chrome이나 Claude 데스크톱 앱에서 열면 마이크로 들을 수 있어요. 아래 칸에 영어를 붙여넣어도 돼요.", 9000);
+  }
+}
+function stop() {
+  running = false;
+  if (using === "dict") dict?.stop().catch(() => {});
+  if (using === "web") { try { rec?.stop(); } catch {} }
+  resetSpeech();
+  go.textContent = "▶ 시작"; go.classList.remove("stop");
+  if (!blocked) status("멈춤");
+}
+go.onclick = () => (running ? stop() : start());
+
+$("typed").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const t = $("txt").value.trim(); if (!t) return;
+  $("txt").value = "";
+  for (const part of t.match(/[^.?!]+[.?!]*/g) || [t]) if (part.trim()) addSeg(part.trim());
+});
+$("clr").onclick = () => { segs.length = 0; queue.length = 0; list.replaceChildren(); };
+
+// ---------- connect to the Claude viewer ----------
+(async () => {
+  sample = await window.claude?.use?.("sample") ?? null;
+  if (!sample) { status("Claude 번역에 연결할 수 없어요", "err"); return; }
+  dict = await window.claude.use("dictation");
+  dict?.onPartial(({ text }) => { partial = text; feed(); });
+  dict?.onFinal(({ text }) => { finals += text; partial = ""; feed(); });
+  dict?.onState(({ state, reason }) => {
+    if (state === "listening") status("듣는 중…", "on");
+    if (state === "idle" && running && using === "dict") {
+      resetSpeech();
+      if (reason === "hidden") status("화면이 가려져 멈췄어요. ▶ 시작을 다시 눌러 주세요", "wait");
+      else if (reason === "time_limit") status("1시간이 지나 멈췄어요. 다시 시작해 주세요", "wait");
+      else if (reason === "rate_limited") status("잠시 후 다시 시작해 주세요", "wait");
+      else if (reason !== "stopped") status("듣기가 멈췄어요", "wait");
+      running = false; go.textContent = "▶ 시작"; go.classList.remove("stop");
+    }
+  });
+})();
+}
+</script>
